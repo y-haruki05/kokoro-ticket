@@ -53,6 +53,8 @@ struct AuthenticationRootView: View {
     var body: some View {
         ZStack {
             destination
+                .accessibilityHidden(shouldShowSplash || shouldShowInitialTutorial)
+                .allowsHitTesting(!shouldShowSplash && !shouldShowInitialTutorial)
 
             if shouldShowInitialTutorial {
                 TutorialView(
@@ -111,7 +113,7 @@ struct AuthenticationRootView: View {
         if !didRestoreSession {
             Color.white.ignoresSafeArea()
         } else if !sessionStore.isAuthenticated {
-            LoginView(store: sessionStore)
+            AuthenticationWelcomeView(store: sessionStore)
         } else if loadedProfileUserID != sessionStore.currentUser?.id {
             authenticatedLoadingView
         } else if !profileStore.isProfileCompleted || isCompletingProfileSetup {

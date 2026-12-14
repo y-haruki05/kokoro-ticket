@@ -37,7 +37,7 @@ struct AuthenticationFormField: View {
                         Image(systemName: isSecureTextVisible ? "eye.slash" : "eye")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(AppColors.textSecondary)
-                            .frame(width: 36, height: 44)
+                            .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(
@@ -55,6 +55,17 @@ struct AuthenticationFormField: View {
             }
             .shadow(color: AppColors.shadow.opacity(0.7), radius: 7, y: 3)
         }
+        .background {
+            if focus != nil {
+                GeometryReader { geometry in
+                    Color.clear.preference(
+                        key: AuthenticationInputBoundsPreferenceKey.self,
+                        value: [geometry.frame(in: .named("authenticationFormScroll"))]
+                    )
+                }
+            }
+        }
+        .onDisappear { isSecureTextVisible = false }
     }
 
     @ViewBuilder
@@ -73,6 +84,7 @@ struct AuthenticationFormField: View {
     @ViewBuilder
     private func configured<Field: View>(_ field: Field) -> some View {
         let base = field
+            .accessibilityLabel(title)
             .textContentType(textContentType)
             .textInputAutocapitalization(
                 usesEmailKeyboard || isSecure ? .never : .sentences

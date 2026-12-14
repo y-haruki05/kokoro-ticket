@@ -3,29 +3,40 @@ import SwiftUI
 /// 新規登録の入力検証と、確認メール待ち画面への遷移を担当する画面
 struct RegisterView: View {
     let store: SessionStore
+    var onLogin: (() -> Void)?
+    var onWelcome: (() -> Void)?
+    @State private var operation: Task<Void, Never>?
 
     @Environment(\.dismiss) private var dismiss
     @State private var email = ""
     @State private var password = ""
     @State private var passwordConfirmation = ""
+    @State private var completedFields: Set<AuthenticationInputField> = []
     @FocusState private var focusedField: AuthenticationInputField?
 
     var body: some View {
         Group {
             if let pendingEmail = store.pendingConfirmationEmail {
-                EmailConfirmationPendingView(email: pendingEmail) {
+                EmailConfirmationPendingView(email: pendingEmail, store: store) {
                     store.clearPendingConfirmation()
-                    dismiss()
+                    if let onLogin { onLogin() } else { dismiss() }
                 }
             } else {
                 registrationForm
             }
         }
-        .navigationBarBackButtonHidden(store.pendingConfirmationEmail != nil)
+        .onChange(of: passwordConfirmation) { _, _ in store.clearError() }
+        .navigationBarBackButtonHidden(store.pendingConfirmationEmail != nil || store.isLoading)
+        .onChange(of: focusedField) { previous, _ in
+            if let previous { completedFields.insert(previous) }
+        }
+        .onChange(of: email) { _, _ in store.clearError() }
+        .onChange(of: password) { _, _ in store.clearError() }
+        .onDisappear { operation?.cancel(); store.clearError() }
     }
 
     private var registrationForm: some View {
-        ScrollView {
+        AuthenticationFormScrollView(focusedField: $focusedField) {
             VStack(spacing: 22) {
                 header
 
@@ -43,6 +54,11 @@ struct RegisterView: View {
                             focusedField = .password
                         }
                     )
+
+                    Text("パスワードは6文字以上で、先頭と末尾に空白を入れずに設定してください。")
+                        .font(AppTypography.caption)
+                        .foregroundStyle(AppColors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     AuthenticationFormField(
                         title: "パスワード",
@@ -70,6 +86,7 @@ struct RegisterView: View {
                         onSubmit: signUp
                     )
                 }
+                .disabled(store.isLoading)
                 .padding(20)
                 .background(AppColors.cardBackground)
                 .clipShape(RoundedRectangle(cornerRadius: 26))
@@ -79,6 +96,11 @@ struct RegisterView: View {
                 }
                 .shadow(color: AppColors.shadow, radius: 12, y: 6)
 
+                if completedFields.contains(.email), let emailError {
+                    Label(emailError.localizedDescription, systemImage: "exclamationmark.circle")
+                        .font(AppTypography.caption)
+                        .foregroundStyle(AppColors.textPrimary)
+                }
                 if let error = store.authError {
                     AuthenticationFeedbackView(
                         imageName: "cat_sad",
@@ -91,41 +113,39 @@ struct RegisterView: View {
 
                 PrimaryActionButton(
                     title: "新規登録",
-                    isLoading: store.isLoading
+                    isLoading: store.isLoading,
+                    isDisabled: !canSubmit
                 ) {
                     signUp()
                 }
 
-                Button {
-                    dismiss()
-                } label: {
-                    HStack(spacing: 5) {
-                        Text("アカウントをお持ちの方は")
-                            .foregroundStyle(AppColors.textSecondary)
-                        Text("ログインへ戻る")
-                            .foregroundStyle(AppColors.primaryDark)
-                    }
-                    .font(.system(.subheadline, design: .rounded, weight: .bold))
-                    .frame(minHeight: 44)
+                if completedFields.contains(.passwordConfirmation) && password != passwordConfirmation {
+                    Label("パスワード確認には同じパスワードを入力してください。", systemImage: "exclamationmark.circle")
+                        .font(AppTypography.caption)
+                        .foregroundStyle(AppColors.textPrimary)
                 }
-                .buttonStyle(.plain)
+                Button("アカウントをお持ちの方はログイン") {
+                    store.clearPendingConfirmation()
+                    if let onLogin { onLogin() } else { dismiss() }
+                }
+                .frame(minHeight: 44)
+                if let onWelcome {
+                    Button("ウェルカム画面へ戻る", action: onWelcome)
+                        .frame(minHeight: 44)
+                }
+
             }
+            .disabled(store.isLoading)
             .padding(.horizontal, 22)
             .padding(.top, 20)
             .padding(.bottom, 36)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .background(AppColors.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("閉じる") {
-                    focusedField = nil
-                }
-                .fontWeight(.semibold)
-            }
-        }
+    }
+
+    private var emailError: AppError? {
+        do { _ = try EmailAddressValidator.normalized(email); return nil }
+        catch { return error as? AppError }
     }
 
     private var header: some View {
@@ -146,15 +166,20 @@ struct RegisterView: View {
         }
     }
 
+    private var canSubmit: Bool {
+        AuthenticationValidator.canSubmit(email: email, password: password, confirmation: passwordConfirmation)
+    }
+
     private func signUp() {
-        guard !store.isLoading else { return }
+        guard operation == nil, !store.isLoading, canSubmit else { return }
         focusedField = nil
-        Task {
+        operation = Task {
             await store.signUp(
                 email: email,
                 password: password,
                 passwordConfirmation: passwordConfirmation
             )
+            defer { operation = nil }
             if store.pendingConfirmationEmail != nil {
                 password = ""
                 passwordConfirmation = ""
