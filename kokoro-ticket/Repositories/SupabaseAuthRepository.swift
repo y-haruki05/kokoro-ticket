@@ -23,7 +23,7 @@ final class SupabaseAuthRepository: AuthRepository {
             )
             return response.session.map(AuthSession.init(session:))
         } catch {
-            throw mapSignupError(error, email: email)
+            throw mapSignupError(error)
         }
     }
 
@@ -37,6 +37,14 @@ final class SupabaseAuthRepository: AuthRepository {
             )
         } catch {
             throw map(error, action: "ログイン")
+        }
+    }
+
+    func resendConfirmation(email: String) async throws {
+        do {
+            try await client.auth.resend(email: email, type: .signup)
+        } catch {
+            throw map(error, action: "確認メールの再送")
         }
     }
 
@@ -86,7 +94,7 @@ final class SupabaseAuthRepository: AuthRepository {
             logger.error(
                 "\(action, privacy: .public) failed with network error code \(urlError.errorCode, privacy: .public)"
             )
-            return .network(description: urlError.localizedDescription)
+            return .authentication(description: "通信できませんでした。インターネット接続を確認して、もう一度お試しください。")
         }
 
         if let authError = error as? AuthError {
@@ -96,16 +104,22 @@ final class SupabaseAuthRepository: AuthRepository {
             switch authError.errorCode {
             case .invalidCredentials:
                 return .authentication(
-                    description: "メールアドレスまたはパスワードが正しくありません"
+                    description: "メールアドレスまたはパスワードが正しくありません。入力内容を確認して、もう一度お試しください。"
                 )
             case .emailNotConfirmed:
                 return .authentication(
                     description: "メール確認が完了していません。確認メール内のリンクを開いてください"
                 )
-            case .overRequestRateLimit:
+            case .overRequestRateLimit, .overEmailSendRateLimit:
                 return .authentication(
                     description: "短時間に操作が繰り返されました。しばらく待ってからお試しください"
                 )
+            case .weakPassword:
+                return .authentication(description: "パスワードが登録条件を満たしていません。6文字以上の、より安全なパスワードを設定してください。")
+            case .emailExists, .userAlreadyExists, .identityAlreadyExists:
+                return .emailAlreadyRegistered
+            case .validationFailed:
+                return .invalidEmail
             case .invalidJWT:
                 return .authentication(
                     description: "ログインの有効期限が切れました。もう一度ログインしてください"
@@ -125,18 +139,17 @@ final class SupabaseAuthRepository: AuthRepository {
         )
     }
 
-    private func mapSignupError(_ error: Error, email: String) -> AppError {
+    private func mapSignupError(_ error: Error) -> AppError {
         if let urlError = networkError(from: error) {
             logger.error(
                 "Sign up failed with network error code \(urlError.errorCode, privacy: .public)"
             )
-            return .network(description: urlError.localizedDescription)
+            return .authentication(description: "通信できませんでした。インターネット接続を確認して、もう一度お試しください。")
         }
 
         guard let authError = error as? AuthError else {
-            let safeMessage = sanitized(error.localizedDescription, email: email)
             logger.error(
-                "Sign up failed: type=\(String(reflecting: type(of: error)), privacy: .public), message=\(safeMessage, privacy: .public)"
+                "Sign up failed: type=\(String(reflecting: type(of: error)), privacy: .public)"
             )
             return .authentication(
                 description: "新規登録に失敗しました。もう一度お試しください"
@@ -144,16 +157,15 @@ final class SupabaseAuthRepository: AuthRepository {
         }
 
         let code = authError.errorCode.rawValue
-        let safeMessage = sanitized(authError.message, email: email)
         logger.error(
-            "Sign up failed: type=AuthError, code=\(code, privacy: .public), message=\(safeMessage, privacy: .public)"
+            "Sign up failed: type=AuthError, code=\(code, privacy: .public)"
         )
 
         switch authError.errorCode {
         case .emailExists, .userAlreadyExists, .identityAlreadyExists:
             return .emailAlreadyRegistered
         case .weakPassword:
-            return .passwordTooShort(minimumLength: 6)
+            return .authentication(description: "パスワードが登録条件を満たしていません。6文字以上の、より安全なパスワードを設定してください。")
         case .overEmailSendRateLimit, .overRequestRateLimit:
             return .signupRateLimited
         case .signupDisabled, .emailProviderDisabled, .providerDisabled:
@@ -188,14 +200,6 @@ final class SupabaseAuthRepository: AuthRepository {
         }
         return .authentication(
             description: "入力内容を確認して、もう一度お試しください"
-        )
-    }
-
-    private func sanitized(_ message: String, email: String) -> String {
-        message.replacingOccurrences(
-            of: email,
-            with: "<redacted-email>",
-            options: [.caseInsensitive]
         )
     }
 

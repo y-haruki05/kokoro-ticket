@@ -7,12 +7,15 @@ struct AuthenticationFeedbackView: View {
     var actionTitle: String?
     var action: (() -> Void)?
 
+    @AccessibilityFocusState private var isMessageFocused: Bool
+
     var body: some View {
         VStack(spacing: 12) {
             Image(imageName)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 88, height: 72)
+                .accessibilityHidden(true)
 
             Text(title)
                 .font(.system(.headline, design: .rounded, weight: .bold))
@@ -20,6 +23,7 @@ struct AuthenticationFeedbackView: View {
                 .multilineTextAlignment(.center)
 
             Text(message)
+                .accessibilityFocused($isMessageFocused)
                 .font(.system(.subheadline, design: .rounded, weight: .medium))
                 .foregroundStyle(AppColors.textSecondary)
                 .multilineTextAlignment(.center)
@@ -35,6 +39,8 @@ struct AuthenticationFeedbackView: View {
                     .clipShape(Capsule())
             }
         }
+        .onAppear { isMessageFocused = true }
+        .onChange(of: message) { _, _ in isMessageFocused = true }
         .padding(20)
         .frame(maxWidth: .infinity)
         .background(AppColors.cardBackground)

@@ -38,6 +38,22 @@ enum EmailAddressValidator {
             throw AppError.invalidEmail
         }
 
+        let local = String(components[0])
+        let allowedLocalCharacters = CharacterSet.alphanumerics.union(
+            CharacterSet(charactersIn: ".!#$%&'*+-/=?^_`{|}~")
+        )
+        let domainLabels = domain.split(separator: ".", omittingEmptySubsequences: false)
+        guard
+            !local.hasPrefix("."), !local.hasSuffix("."), !local.contains(".."),
+            local.unicodeScalars.allSatisfy({ allowedLocalCharacters.contains($0) }),
+            domainLabels.allSatisfy({ label in
+                !label.isEmpty && !label.hasPrefix("-") && !label.hasSuffix("-")
+                    && label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
+            })
+        else {
+            throw AppError.invalidEmail
+        }
+
         return normalized
     }
 }

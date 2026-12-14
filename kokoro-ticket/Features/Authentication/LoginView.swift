@@ -3,99 +3,128 @@ import SwiftUI
 /// メールアドレスとパスワードによるログイン入力を提供する画面
 struct LoginView: View {
     let store: SessionStore
+    var onRegister: (() -> Void)?
+    var onWelcome: (() -> Void)?
+    var initialEmail = ""
+    @State private var operation: Task<Void, Never>?
+    @State private var showsPasswordHelp = false
 
     @State private var email = ""
     @State private var password = ""
+    @State private var completedFields: Set<AuthenticationInputField> = []
     @FocusState private var focusedField: AuthenticationInputField?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
-                    header
+        AuthenticationFormScrollView(focusedField: $focusedField) {
+            VStack(spacing: 24) {
+                header
 
-                    VStack(spacing: 18) {
-                        AuthenticationFormField(
-                            title: "メールアドレス",
-                            placeholder: "example@example.com",
-                            text: $email,
-                            usesEmailKeyboard: true,
-                            textContentType: .emailAddress,
-                            focus: .email,
-                            focusedField: $focusedField,
-                            submitLabel: .next,
-                            onSubmit: {
-                                focusedField = .password
-                            }
-                        )
-
-                        AuthenticationFormField(
-                            title: "パスワード",
-                            placeholder: "パスワードを入力",
-                            text: $password,
-                            isSecure: true,
-                            textContentType: .password,
-                            focus: .password,
-                            focusedField: $focusedField,
-                            submitLabel: .go,
-                            onSubmit: signIn
-                        )
-                    }
-                    .padding(20)
-                    .background(AppColors.cardBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 26))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 26)
-                            .stroke(AppColors.border.opacity(0.85), lineWidth: 1)
-                    }
-                    .shadow(color: AppColors.shadow, radius: 12, y: 6)
-
-                    if let error = store.authError {
-                        AuthenticationFeedbackView(
-                            imageName: "cat_sad",
-                            title: "うまくログインできませんでした",
-                            message: error.localizedDescription,
-                            actionTitle: "閉じる",
-                            action: store.clearError
-                        )
-                    }
-
-                    PrimaryActionButton(
-                        title: "ログイン",
-                        isLoading: store.isLoading
-                    ) {
-                        signIn()
-                    }
-
-                    NavigationLink {
-                        RegisterView(store: store)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("はじめての方は")
-                                .foregroundStyle(AppColors.textSecondary)
-                            Text("新規登録")
-                                .foregroundStyle(AppColors.primaryDark)
+                VStack(spacing: 18) {
+                    AuthenticationFormField(
+                        title: "メールアドレス",
+                        placeholder: "example@example.com",
+                        text: $email,
+                        usesEmailKeyboard: true,
+                        textContentType: .username,
+                        focus: .email,
+                        focusedField: $focusedField,
+                        submitLabel: .next,
+                        onSubmit: {
+                            focusedField = .password
                         }
-                        .font(.system(.subheadline, design: .rounded, weight: .bold))
+                    )
+
+                    AuthenticationFormField(
+                        title: "パスワード",
+                        placeholder: "パスワードを入力",
+                        text: $password,
+                        isSecure: true,
+                        textContentType: .password,
+                        focus: .password,
+                        focusedField: $focusedField,
+                        submitLabel: .go,
+                        onSubmit: signIn
+                    )
+                }
+                .disabled(store.isLoading)
+                .padding(20)
+                .background(AppColors.cardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 26))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 26)
+                        .stroke(AppColors.border.opacity(0.85), lineWidth: 1)
+                }
+                .shadow(color: AppColors.shadow, radius: 12, y: 6)
+
+                if completedFields.contains(.email), let emailError {
+                    Label(emailError.localizedDescription, systemImage: "exclamationmark.circle")
+                        .font(AppTypography.caption)
+                        .foregroundStyle(AppColors.textPrimary)
+                }
+                if let error = store.authError {
+                    AuthenticationFeedbackView(
+                        imageName: "cat_sad",
+                        title: "うまくログインできませんでした",
+                        message: error.localizedDescription,
+                        actionTitle: "閉じる",
+                        action: store.clearError
+                    )
+                }
+
+                PrimaryActionButton(
+                    title: "ログイン",
+                    isLoading: store.isLoading,
+                    isDisabled: !AuthenticationValidator.canSubmit(email: email, password: password)
+                ) {
+                    signIn()
+                }
+
+                Button("パスワードを忘れた方") { showsPasswordHelp = true }
+                    .font(AppTypography.body)
+                    .frame(minHeight: 44)
+
+                if let onRegister {
+                    Button("はじめての方は新規登録", action: onRegister)
                         .frame(minHeight: 44)
-                    }
+                } else {
+                    NavigationLink("はじめての方は新規登録") { RegisterView(store: store) }
+                        .frame(minHeight: 44)
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 28)
-                .padding(.bottom, 36)
+                if let onWelcome {
+                    Button("ウェルカム画面へ戻る", action: onWelcome)
+                        .frame(minHeight: 44)
+                }
+
             }
-            .scrollDismissesKeyboard(.interactively)
-            .background(AppColors.background.ignoresSafeArea())
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("閉じる") {
-                        focusedField = nil
-                    }
-                    .fontWeight(.semibold)
+            .disabled(store.isLoading)
+            .padding(.horizontal, 22)
+            .padding(.top, 28)
+            .padding(.bottom, 36)
+        }
+        .navigationBarBackButtonHidden(store.isLoading)
+        .onAppear { if email.isEmpty { email = initialEmail } }
+        .onChange(of: focusedField) { previous, _ in
+            if let previous { completedFields.insert(previous) }
+        }
+        .onChange(of: email) { _, _ in store.clearError() }
+        .onChange(of: password) { _, _ in store.clearError() }
+        .onDisappear { operation?.cancel(); store.clearError() }
+        .sheet(isPresented: $showsPasswordHelp) {
+            NavigationStack {
+                ScrollView {
+                    Text("パスワード再設定は現在準備中です。パスワードマネージャーに保存したパスワードがないか確認してください。")
+                        .font(AppTypography.body)
+                        .padding(24)
                 }
+                .navigationTitle("パスワードを忘れた方")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { showsPasswordHelp = false } } }
             }
         }
+    }
+
+    private var emailError: AppError? {
+        do { _ = try EmailAddressValidator.normalized(email); return nil }
+        catch { return error as? AppError }
     }
 
     private var header: some View {
@@ -117,10 +146,11 @@ struct LoginView: View {
     }
 
     private func signIn() {
-        guard !store.isLoading else { return }
+        guard operation == nil, !store.isLoading, AuthenticationValidator.canSubmit(email: email, password: password) else { return }
         focusedField = nil
-        Task {
+        operation = Task {
             await store.signIn(email: email, password: password)
+            operation = nil
         }
     }
 }

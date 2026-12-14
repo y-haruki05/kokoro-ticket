@@ -92,9 +92,9 @@ enum AppError: Error, LocalizedError, Equatable {
         case let .passwordTooShort(minimumLength):
             "パスワードは\(minimumLength)文字以上で入力してください"
         case .passwordMismatch:
-            "パスワードが一致しません"
+            "パスワードが一致しません。同じパスワードをもう一度入力してください。"
         case .emailAlreadyRegistered:
-            "このメールアドレスはすでに登録されています"
+            "登録を完了できませんでした。登録済みの方はログインをお試しください。"
         case .signupRateLimited:
             "短時間に登録を繰り返したため、しばらく待ってからもう一度お試しください"
         case .confirmationEmailFailed:

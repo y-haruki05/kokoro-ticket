@@ -30,6 +30,8 @@ final class InMemoryAuthRepository: AuthRepository {
         return session
     }
 
+    func resendConfirmation(email: String) async throws {}
+
     func signOut() async throws {
         setSession(nil)
     }
